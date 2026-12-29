@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: seyonic-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-seyonic}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-seyonic_dev_pw}
+      POSTGRES_DB: ${POSTGRES_DB:-seyonic_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - seyonic_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-seyonic} -d ${POSTGRES_DB:-seyonic_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: seyonic-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-seyonic}:${POSTGRES_PASSWORD:-seyonic_dev_pw}@postgres:5432/${POSTGRES_DB:-seyonic_db}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-seyonic-docker-secret-key-change-me}
+      MODEL_MODE: ${MODEL_MODE:-deterministic}
+      SYNTHETIC_DEMO_MODE: "true"
+      CORS_ORIGINS: http://localhost:5173,http://localhost:3000
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: seyonic-frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      VITE_API_URL: http://localhost:8000/api/v1
+    ports:
+      - "5173:5173"
+
+volumes:
+  seyonic_pgdata:
